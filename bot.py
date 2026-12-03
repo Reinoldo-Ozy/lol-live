@@ -14,6 +14,7 @@ import itertools
 import discord
 import requests
 
+import deadlock
 import render
 import styles
 from discord import app_commands
@@ -153,9 +154,10 @@ class Client(discord.Client):
         self.images = {}
         self.sticky_tasks = {}
         self.last_repost = {}
+        self.dl = deadlock.Tracker()
 
     async def setup_hook(self):
-        self.poll.start()
+        deadlock.add_commands(self, self.dl)
         await self.tree.sync()
 
     async def on_guild_join(self, guild):
@@ -167,6 +169,9 @@ class Client(discord.Client):
         channel = await self.ensure_channel(guild)
         if channel:
             await self.update_panel(guild.id, force=True)
+        dl_channel = await self.dl.ensure_channel(self, guild)
+        if dl_channel:
+            await self.dl.update_panel(self, str(guild.id), force=True)
         print(f"entrou em {guild.name} · canal {channel}")
 
     async def refresh_players(self):
@@ -197,6 +202,10 @@ class Client(discord.Client):
 
     async def on_ready(self):
         await self.refresh_players()
+        if not self.poll.is_running():
+            self.poll.start()
+        if not self.dl_poll.is_running():
+            self.dl_poll.start()
         for guild in self.guilds:
             ch = self.get_channel(self.reg.get(str(guild.id), {}).get("channel") or 0)
             if ch:
@@ -213,6 +222,14 @@ class Client(discord.Client):
                 ch = await self.ensure_channel(guild)
                 if ch:
                     await self.update_panel(guild.id, force=True)
+        for guild in self.guilds:
+            try:
+                dl_channel = await self.dl.ensure_channel(self, guild)
+                if dl_channel:
+                    await self.dl.recover_panel(self, str(guild.id), dl_channel)
+                    await self.dl.update_panel(self, str(guild.id), force=True)
+            except Exception as e:
+                print("deadlock ready:", e)
         n = sum(len(c.get("players", {})) for c in self.reg.values())
         await self.set_presence()
         print(f"logado como {self.user} · {len(self.guilds)} servidor(es) · {n} jogadores")
@@ -572,6 +589,8 @@ class Client(discord.Client):
         cfg = self.reg.get(str(msg.guild.id))
         if cfg and cfg.get("channel") == msg.channel.id:
             self.schedule_sticky(msg.guild.id)
+        if self.dl.is_channel(msg.channel.id):
+            self.dl.schedule_sticky(self, msg.guild.id)
 
     async def set_presence(self):
         total = sum(len(c.get("players", {})) for c in self.reg.values())
@@ -716,8 +735,33 @@ class Client(discord.Client):
 
     @tasks.loop(seconds=45)
     async def poll(self):
-        await self.check_all()
-        await self.set_presence()
+        try:
+            await self.check_all()
+        except Exception as e:
+            print("poll/check:", repr(e))
+        try:
+            await self.set_presence()
+        except Exception as e:
+            print("poll/presence:", repr(e))
+
+    @poll.error
+    async def poll_error(self, exc):
+        print("loop poll caiu:", repr(exc), "· reiniciando em 5s")
+        await asyncio.sleep(5)
+        self.poll.restart()
+
+    @tasks.loop(seconds=60)
+    async def dl_poll(self):
+        try:
+            await self.dl.check_all(self)
+        except Exception as e:
+            print("dl_poll/check:", repr(e))
+
+    @dl_poll.error
+    async def dl_poll_error(self, exc):
+        print("loop dl_poll caiu:", repr(exc), "· reiniciando em 5s")
+        await asyncio.sleep(5)
+        self.dl_poll.restart()
 
     def build_embed(self, player, game):
         platform = player.get("platform", "br1")

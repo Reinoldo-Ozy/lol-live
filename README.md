@@ -90,3 +90,33 @@ journalctl --user -u lol-live -f
   `chave da Riot inválida ou expirada` até você trocar o arquivo.
 - `spectator-v5` custa 1 request por jogador a cada 45 s. Com 20 jogadores são
   ~27 req/min, dentro do limite de 100/2min.
+
+## Deadlock
+
+O Watcher também vigia Deadlock, em um canal separado (`#partidas-deadlock`).
+
+| comando | o que faz |
+|---|---|
+| `/deadlock canal` | cria/define o canal (padrão `#partidas-deadlock`) |
+| `/deadlock registrar <SteamID64, ID 32 bits, URL ou nome>` | adiciona jogador |
+| `/deadlock remover <nome ou ID>` | remove |
+| `/deadlock lista` | jogadores vigiados e quem está em partida |
+| `/deadlock historico [jogador]` | últimas partidas + análise completa por menu |
+| `/deadlock filas` | `todas` (padrão), `rankeada`, `normal` ou `street` |
+| `/deadlock painel` | reposta o painel |
+| `/deadlock verificar` | força a checagem |
+
+Limitações do Deadlock:
+
+- A API só expõe as ~200 partidas ao vivo do "Watch" do jogo. Quem está fora
+  desse topo não é detectado ao vivo; o resultado aparece no painel
+  ("Últimas 24 h") quando a partida termina.
+- O card mostra os times (Amber/Sapphire) com herói, nick e rank; Street Brawl
+  aparece como 4v4. Durante a partida também mostra net worth dos times +
+  vantagem, espectadores/vagas e, no Street Brawl, o placar de rounds (atualiza
+  a cada 2 min).
+- `/deadlock historico` usa `/v1/players/{id}/match-history`; ao escolher uma
+  partida, a análise busca `/v1/matches/{id}/metadata` (KDA, almas/min, farm,
+  dano, mortes antes dos 14 min, estruturas e Mid Boss).
+- O rank vem do último match ranqueado (`/v1/players/rank`); quem não jogou
+  ranqueada recentemente aparece como "Sem elo".
