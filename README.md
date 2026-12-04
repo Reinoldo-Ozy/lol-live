@@ -44,6 +44,7 @@ Comandos no Discord:
 | `/remover Nick#TAG` | remove |
 | `/filas` | quais filas geram aviso — `todas` (padrão) ou ids: `420,440` |
 | `/lista` | mostra quem está vigiado e quem está em partida |
+| `/lol historico [jogador]` | histórico simplificado + análise completa por menu |
 | `/verificar` | força uma checagem agora |
 
 ## 3. Deixar rodando
@@ -90,6 +91,19 @@ journalctl --user -u lol-live -f
   `chave da Riot inválida ou expirada` até você trocar o arquivo.
 - `spectator-v5` custa 1 request por jogador a cada 45 s. Com 20 jogadores são
   ~27 req/min, dentro do limite de 100/2min.
+
+## Histórico do LoL
+
+`/lol historico [jogador]` busca as 10 partidas mais recentes no `match-v5` e
+mostra resultado, campeão, K/D/A, CS, duração e fila. O menu seleciona uma
+partida e a análise completa busca `match-v5` + `timeline`: KDA, CS/min, ouro,
+dano, visão, itens, objetivos, participação, mortes antes dos 14 min e a
+diferença de ouro/CS/XP contra o lane opponent aos 14 min.
+
+- As respostas ficam em cache em `data/lol_matches/` (partida é imutável), então
+  reabrir o mesmo histórico não gasta requests.
+- Consome a mesma cota da chave pessoal (100 req/2min): 10 partidas na primeira
+  consulta + 1 timeline por partida selecionada; depois é cache.
 
 ## Deadlock
 

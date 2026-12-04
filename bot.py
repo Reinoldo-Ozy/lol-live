@@ -15,6 +15,7 @@ import discord
 import requests
 
 import deadlock
+import lol_history
 import render
 import styles
 from discord import app_commands
@@ -155,9 +156,14 @@ class Client(discord.Client):
         self.sticky_tasks = {}
         self.last_repost = {}
         self.dl = deadlock.Tracker()
+        self.lh = lol_history.LolHistory(
+            riot_get=riot_get, champion_name=champion_name,
+            platforms=PLATFORMS, queues=QUEUES, data_dir=DATA,
+            reg=self.reg, accent=ACCENT)
 
     async def setup_hook(self):
         deadlock.add_commands(self, self.dl)
+        self.lh.add_commands(self)
         await self.tree.sync()
 
     async def on_guild_join(self, guild):
