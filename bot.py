@@ -32,8 +32,28 @@ PLATFORMS = {
     "euw1": "europe", "eun1": "europe", "tr1": "europe", "ru": "europe",
     "kr": "asia", "jp1": "asia", "oc1": "sea", "ph2": "sea", "sg2": "sea",
 }
-QUEUES = {420: "Solo/Duo", 440: "Flex", 400: "Normal Draft", 430: "Normal Blind",
-          450: "ARAM", 490: "Quickplay", 700: "Clash", 1700: "Arena"}
+QUEUES = {
+    0: "Custom", 400: "Normal Draft", 420: "Solo/Duo", 430: "Normal Blind",
+    440: "Flex", 450: "ARAM", 480: "Swiftplay", 490: "Quickplay",
+    700: "Clash", 720: "ARAM Clash", 900: "ARURF", 1020: "One for All",
+    1200: "Nexus Blitz", 1300: "Nexus Blitz", 1400: "Ultimate Spellbook",
+    1700: "Arena", 1710: "Arena", 1900: "URF", 2300: "Brawl",
+    2400: "ARAM Mayhem",
+    830: "Co-op vs IA", 840: "Co-op vs IA", 850: "Co-op vs IA",
+    870: "Co-op vs IA", 880: "Co-op vs IA", 890: "Co-op vs IA",
+}
+GAME_MODES = {
+    "CLASSIC": "Normal", "ARAM": "ARAM", "CHERRY": "Arena", "URF": "URF",
+    "ARURF": "ARURF", "SWIFTPLAY": "Swiftplay", "BRAWL": "Brawl",
+    "ONEFORALL": "One for All", "TUTORIAL": "Tutorial",
+}
+
+
+def queue_label(queue_id, game_mode=None):
+    if queue_id in QUEUES:
+        return QUEUES[queue_id]
+    gm = str(game_mode or "").upper()
+    return GAME_MODES.get(gm, game_mode or "?")
 ROLES = {"TOP": "topo", "JUNGLE": "jungla", "MIDDLE": "meio",
          "BOTTOM": "atirador", "UTILITY": "suporte"}
 ACCENT = 0xD8F24A
@@ -158,7 +178,8 @@ class Client(discord.Client):
         self.dl = deadlock.Tracker()
         self.lh = lol_history.LolHistory(
             riot_get=riot_get, champion_name=champion_name,
-            platforms=PLATFORMS, queues=QUEUES, data_dir=DATA,
+            platforms=PLATFORMS, queues=QUEUES, game_modes=GAME_MODES,
+            data_dir=DATA,
             reg=self.reg, accent=ACCENT)
 
     async def setup_hook(self):
@@ -338,34 +359,52 @@ class Client(discord.Client):
     async def record_result(self, player, game, platform):
         pu = player["puuid"]
         champ = "?"
-        me0 = next((x for x in game["participants"] if x.get("puuid") == pu), None)
+        me0 = next((x for x in game.get("participants", []) if x.get("puuid") == pu), None)
         if me0:
-            champ = champion_name(me0["championId"])
+            champ = champion_name(me0.get("championId"))
         regional = PLATFORMS.get(platform, "americas")
-        for tent in range(4):
+        mid = f"{platform.upper()}_{game['gameId']}"
+        for tent in range(8):
             if tent:
                 await asyncio.sleep(25)
             try:
-                ids = riot_get(f"https://{regional}.api.riotgames.com/lol/match/v5/"
-                               f"matches/by-puuid/{pu}/ids?count=1")
-                if not ids:
-                    continue
-                m = riot_get(f"https://{regional}.api.riotgames.com/lol/match/v5/matches/{ids[0]}")
+                m = riot_get(f"https://{regional}.api.riotgames.com/lol/match/v5/"
+                             f"matches/{mid}")
                 if not m:
                     continue
-                me = next((x for x in m["info"]["participants"] if x["puuid"] == pu), None)
+                info = m.get("info") or {}
+                me = next((x for x in info.get("participants", [])
+                           if x.get("puuid") == pu), None)
                 if not me:
                     continue
-                self.history.append({
-                    "match": ids[0], "riot": player["riot"], "champ": champ,
-                    "win": bool(me["win"]), "k": me["kills"], "d": me["deaths"],
-                    "a": me["assists"], "ended": time.time()})
+                qid = info.get("queueId")
+                mode = queue_label(qid, info.get("gameMode"))
+                nome = me.get("championName") or champ
+                ended = (info.get("gameEndTimestamp") or 0) / 1000
+                if not ended:
+                    ended = ((info.get("gameCreation") or 0) / 1000
+                             + (info.get("gameDuration") or 0))
+                entry = {
+                    "match": mid, "riot": player["riot"], "champ": nome,
+                    "win": bool(me.get("win")), "k": me.get("kills"),
+                    "d": me.get("deaths"), "a": me.get("assists"),
+                    "queue": qid, "mode": mode,
+                    "ended": ended or time.time()}
+                ja = next((h for h in self.history
+                           if h.get("match") == mid
+                           and h.get("riot") == player["riot"]), None)
+                if ja:
+                    ja.update(entry)
+                else:
+                    self.history.append(entry)
                 self.save_history()
                 await self.update_panel(str(player.get("gid", "")), force=True)
-                print(f"resultado: {player['riot']} {'V' if me['win'] else 'D'}")
+                print(f"resultado: {player['riot']} "
+                      f"{'V' if me['win'] else 'D'} · {mode}")
                 return
             except Exception as e:
                 print("record:", e)
+        print(f"resultado nao encontrado: {player['riot']} ({mid})")
 
     def wr_text(self, entry):
         if not entry:
@@ -400,7 +439,9 @@ class Client(discord.Client):
             if g:
                 me = next((x for x in g["participants"]
                            if x.get("puuid") == p["puuid"]), None)
-                extra = f" 🔴 {champion_name(me['championId']) if me else 'em partida'}"
+                modo = queue_label(g.get("gameQueueConfigId"), g.get("gameMode"))
+                extra = (f" 🔴 {champion_name(me['championId']) if me else 'em partida'}"
+                         f" · {modo}")
             linhas.append(f"`{i:02d}` **{p['riot']}** · {render.rank_text(entry)}"
                           f"{self.wr_text(entry)}{extra}")
         emb = discord.Embed(
@@ -417,11 +458,19 @@ class Client(discord.Client):
             for h in sorted(hist, key=lambda x: x["ended"], reverse=True)[:8]:
                 marca = "🟢" if h["win"] else "🔴"
                 hora = time.strftime("%H:%M", time.localtime(h["ended"]))
-                lh.append(f"{marca} `{hora}` **{h['riot']}** · {h['champ']} · "
-                          f"{h['k']}/{h['d']}/{h['a']}")
+                linha = (f"{marca} `{hora}` **{h['riot']}** · {h['champ']} · "
+                         f"{h['k']}/{h['d']}/{h['a']}")
+                if h.get("mode"):
+                    linha += f" · {h['mode']}"
+                lh.append(linha)
             emb.add_field(name="Últimas 24 h", value="\n".join(lh), inline=False)
+        emb.add_field(
+            name="Comandos",
+            value=("`/registrar` · `/remover` · `/filas` · `/lista` · "
+                   "`/lol historico` · `/verificar`"),
+            inline=False)
         emb.set_footer(text=f"{len(players)} jogador(es) · rankeado por elo de solo queue"
-                            f" · filas: {f_txt} · /registrar · /remover")
+                            f" · filas: {f_txt}")
         return emb
 
     async def update_panel(self, gid, force=False):
@@ -464,7 +513,7 @@ class Client(discord.Client):
         team = await self.enrich(game, plist[0].get("platform", "br1"), focus)
         buf = await asyncio.to_thread(styles.build_strip, team)
         link = spectate_link(game, plist[0].get("platform", "br1"))
-        fila = QUEUES.get(game.get("gameQueueConfigId"), game.get("gameMode"))
+        fila = queue_label(game.get("gameQueueConfigId"), game.get("gameMode"))
         mins = game.get("gameLength", 0) // 60
         linhas = []
         for tid in (100, 200):
@@ -613,7 +662,8 @@ class Client(discord.Client):
             champ = champion_name(me["championId"]) if me else ""
             mins = g.get("gameLength", 0) // 60
             nick = p["riot"].split("#")[0]
-            nome = f"{nick} · {champ} · {mins} min"
+            modo = queue_label(g.get("gameQueueConfigId"), g.get("gameMode"))
+            nome = f"{nick} · {champ} · {modo} · {mins} min"
         elif len(vivos) > 1:
             nome = f"{len(vivos)} em partida"
         else:
@@ -780,7 +830,7 @@ class Client(discord.Client):
             timestamp=discord.utils.utcnow(),
             title=f"{player['riot']} entrou em partida",
             description=f"**{champ}**" + (f" · {role}" if role else "") +
-                        f"\n{QUEUES.get(game.get('gameQueueConfigId'), game.get('gameMode'))}"
+                        f"\n{queue_label(game.get('gameQueueConfigId'), game.get('gameMode'))}"
                         f" · {mins} min de jogo",
             color=ACCENT)
         link = spectate_link(game, platform)
@@ -913,7 +963,12 @@ async def lista(inter: discord.Interaction):
         return
     linhas = []
     for p in pl.values():
-        estado = "🔴 em partida" if bot.games.get(p["puuid"]) else "⚪ fora"
+        g = bot.games.get(p["puuid"])
+        if g:
+            modo = queue_label(g.get("gameQueueConfigId"), g.get("gameMode"))
+            estado = f"🔴 em partida · {modo}"
+        else:
+            estado = "⚪ fora"
         linhas.append(f"{estado} · {p['riot']} ({p['platform'].upper()})")
     await inter.response.send_message("\n".join(linhas), ephemeral=True)
 

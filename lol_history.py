@@ -29,11 +29,12 @@ def fmt_dur(secs):
 
 class LolHistory:
     def __init__(self, *, riot_get, champion_name, platforms, queues,
-                 data_dir, reg, accent):
+                 data_dir, reg, accent, game_modes=None):
         self.get = riot_get
         self.champion = champion_name
         self.platforms = platforms
         self.queues = queues
+        self.game_modes = game_modes or {}
         self.data = Path(data_dir)
         self.reg = reg
         self.accent = accent
@@ -150,7 +151,11 @@ class LolHistory:
         return time.strftime("%d/%m %H:%M", time.localtime(ts))
 
     def queue(self, info):
-        return self.queues.get(info.get("queueId"), info.get("gameMode") or "?")
+        q = info.get("queueId")
+        if q in self.queues:
+            return self.queues[q]
+        gm = str(info.get("gameMode") or "").upper()
+        return self.game_modes.get(gm, info.get("gameMode") or "?")
 
     def resolve(self, gid, text):
         players = (self.reg.get(str(gid)) or {}).get("players", {})
