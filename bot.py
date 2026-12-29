@@ -487,6 +487,7 @@ class Client(discord.Client):
             rows.append((self.rank_score(entry), p, entry))
         rows.sort(key=lambda r: -r[0])
         linhas = []
+        info_linhas = []
         for i, (score, p, entry) in enumerate(rows, 1):
             g = self.games.get(p["puuid"])
             extra = ""
@@ -496,7 +497,8 @@ class Client(discord.Client):
                 modo = queue_label(g.get("gameQueueConfigId"), g.get("gameMode"))
                 extra = (f" 🔴 {champion_name(me['championId']) if me else 'em partida'}"
                          f" · {modo}")
-            linhas_extra = ""
+            linhas.append(f"`{i:02d}` **{p['riot']}** · {render.rank_text(entry)}"
+                          f"{self.wr_text(entry)}{extra}")
             last = p.get("last")
             if not last:
                 last = next((x for x in sorted(
@@ -510,14 +512,18 @@ class Client(discord.Client):
                     partes.append(f"{str(last['csmin']).replace('.', ',')} CS/min")
                 if last.get("mode"):
                     partes.append(str(last["mode"]))
-                linhas_extra = " · última: " + " · ".join(partes)
-            linhas.append(f"`{i:02d}` **{p['riot']}** · {render.rank_text(entry)}"
-                          f"{self.wr_text(entry)}{extra}{linhas_extra}")
+                info_linhas.append(f"**{p['riot']}** · " + " · ".join(partes))
         emb = discord.Embed(
             timestamp=discord.utils.utcnow(),
             title="Jogadores vigiados",
             description="\n".join(linhas) or "Ninguém cadastrado.\nUse `/registrar Nick#TAG`.",
             color=ACCENT)
+        if info_linhas:
+            info_txt = "\n".join(info_linhas)
+            if len(info_txt) > 1024:
+                info_txt = info_txt[:1020].rsplit("\n", 1)[0]
+            emb.add_field(name="Última partida de cada jogador",
+                          value=info_txt, inline=False)
         filas = cfg.get("queues") or []
         f_txt = ", ".join(str(q) for q in filas) if filas else "todas"
         agora = time.time()
